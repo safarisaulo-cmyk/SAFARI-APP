@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Préparations et cotes</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#1d3f8f">
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:700px;padding:12px;font:16px system-ui,sans-serif;background:#f4f6fb;color:#14213d}
+input,select,textarea,button{font:inherit;width:100%;padding:9px;margin:3px 0;border:1px solid #aab;border-radius:8px}
+button{background:#1d3f8f;color:#fff;border:0}
+nav{display:flex;gap:4px}
+table{width:100%;border-collapse:collapse;background:#fff}
+td,th{border:1px solid #889;padding:4px;text-align:center;font-size:13px}
+.bulletin,.fiche{background:#fff;padding:10px;margin:10px 0;overflow-x:auto}
+.fiche{white-space:pre-wrap}
+@media print{nav,button,select,input{display:none}.bulletin{break-after:page}body{background:#fff}}
+</style></head><body>
+<h2>Préparations et cotes</h2>
+<input id="ecole" placeholder="Nom de l’école">
+<select id="classe"></select>
+<button onclick="nouvelleClasse()">Nouvelle classe</button>
+<nav><button onclick="voir('cours')">Cours et élèves</button><button onclick="voir('cotes')">Cotes</button><button onclick="voir('bulletins')">Bulletins</button><button onclick="voir('prep')">Préparations</button></nav>
+<main id="page"></main>
+<button onclick="exporter()">Exporter une sauvegarde</button>
+<label>Restaurer <input type="file" accept=".json" onchange="restaurer(this)"></label>
+<script>
+const COL={Maternelle:['T1','T2','T3'],Primaire:['P1','P2','E1','P3','P4','E2','P5','P6','E3'],Secondaire:['P1','P2','E1','P3','P4','E2']};
+let D={ecole:'',classes:[]},vue='cours';
+try{D=JSON.parse(localStorage.getItem('peda'))||D}catch(e){}
+const $=i=>document.getElementById(i);
+const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const C=()=>D.classes[$('classe').value];
+const max=(m,col)=>m.max*(col[0]=='E'?2:1);
+function garder(){try{localStorage.setItem('peda',JSON.stringify(D))}catch(e){alert('Enregistrement impossible.')}}
+function liste(){$('classe').innerHTML=D.classes.map((c,i)=>`<option value="${i}">${x(c.nom)} (${x(c.niveau)})</option>`).join('');$('ecole').value=D.ecole}
+function nouvelleClasse(){
+ const nom=prompt('Nom de la classe (ex. 3e A)');if(!nom)return;
+ const n=prompt('Niveau : 1 = Maternelle, 2 = Primaire, 3 = Secondaire');
+ const niveau=Object.keys(COL)[n-1];if(!niveau)return alert('Tapez 1, 2 ou 3.');
+ D.classes.push({nom,niveau,cours:[],eleves:[],preps:[]});garder();liste();$('classe').value=D.classes.length-1;voir(vue);
+}
+function ajoutCours(){
+ const nom=$('mn').value.trim(),m=Number($('mm').value),mat=C().niveau=='Maternelle';
+ if(!nom||(!mat&&!(m>0)))return alert('Indiquez la branche et son maximum.');
+ C().cours.push({nom,max:m});garder();voir('cours');
+}
+function ajoutEleve(){const n=$('en').value.trim();if(!n)return;C().eleves.push({nom:n,cotes:{}});C().eleves.sort((a,b)=>a.nom.localeCompare(b.nom));garder();voir('cours')}
+function oter(k,i){if(confirm('Supprimer ?')){C()[k].splice(i,1);if(k=='cours')C().eleves.forEach(e=>{const n={};for(const key in e.cotes){const[c,p]=key.split('|');if(+c!=i)n[(+c>i?c-1:c)+'|'+p]=e.cotes[key]}e.cotes=n});garder();voir(vue)}}
+function noter(e,key,champ,m){
+ const v=champ.value.trim().replace(',','.');
+ if(v&&m&&!(Number(v)>=0&&Number(v)<=m)){alert('La cote doit être entre 0 et '+m);champ.value='';delete C().eleves[e].cotes[key]}
+ else if(v)C().eleves[e].cotes[key]=v;else delete C().eleves[e].cotes[key];
+ garder();
+}
+function saisie(){
+ const c=C(),m=+$('sm').value,col=$('sc').value,co=c.cours[m];if(!co)return;
+ const lim=c.niveau=='Maternelle'?0:max(co,col);
+ $('saisie').innerHTML=(lim?'<p>Maximum : '+lim+'</p>':'<p>Appréciation (ex. TB, B, AB)</p>')+c.eleves.map((e,i)=>`<label>${x(e.nom)}<input inputmode="${lim?'decimal':'text'}" value="${x(e.cotes[m+'|'+col])}" onchange="noter(${i},'${m}|${col}',this,${lim})"></label>`).join('');
+}
+function bulletins(){
+ const c=C(),cols=COL[c.niveau],mat=c.niveau=='Maternelle';
+ const actives=cols.filter(p=>c.eleves.some(e=>c.cours.some((m,i)=>e.cotes[i+'|'+p]!=null)));
+ const res=c.eleves.map(e=>{let t=0,s=0,ok=actives.length>0;c.cours.forEach((m,i)=>actives.forEach(p=>{const v=e.cotes[i+'|'+p];if(v==null)ok=false;else t+=+v;s+=max(m,p)}));return{e,t,s,ok}});
+ return '<button onclick="print()">Imprimer ou enregistrer en PDF</button>'+res.map(r=>{
+  const place=1+res.filter(o=>o.ok&&o.t>r.t).length;
+  return `<div class="bulletin"><h3>${x(D.ecole)}</h3><p>Bulletin de <b>${x(r.e.nom)}</b>, ${x(c.nom)}</p><table><tr><th>Branche</th>${mat?'':'<th>Max période</th>'}${cols.map(p=>`<th>${p}</th>`).join('')}${mat?'':'<th>Total</th>'}</tr>${c.cours.map((m,i)=>`<tr><td>${x(m.nom)}</td>${mat?'':'<td>'+m.max+'</td>'}${cols.map(p=>`<td>${x(r.e.cotes[i+'|'+p])}</td>`).join('')}${mat?'':'<td>'+cols.reduce((a,p)=>a+Number(r.e.cotes[i+'|'+p]||0),0)+'</td>'}</tr>`).join('')}</table>${mat?'':r.ok&&r.s?`<p>Total : ${r.t} / ${r.s}. Pourcentage : ${(100*r.t/r.s).toFixed(1)} %. Place : ${place} / ${res.filter(o=>o.ok).length}</p>`:'<p>Cotes incomplètes : ni pourcentage ni place.</p>'}<p>Signature du titulaire : ________ Signature du chef d’établissement : ________</p></div>`}).join('');
+}
+const CHAMPS=['Date','Branche','Sujet','Objectif opérationnel','Matériel didactique','Références (programme national)','Révision','Motivation','Annonce du sujet','Développement','Synthèse','Application'];
+function ajoutPrep(){const p=CHAMPS.map((n,i)=>$('p'+i).value);if(!p[2])return alert('Indiquez le sujet.');C().preps.unshift(p);garder();voir('prep')}
+function voir(v){
+ vue=v;const c=C(),P=$('page');
+ if(!c){P.innerHTML='<p>Commencez par créer une classe.</p>';return}
+ const ligne=(k,o,i)=>`<p>${x(o.nom)} ${o.max?'(max '+o.max+')':''} <button onclick="oter('${k}',${i})">Supprimer ${x(o.nom)}</button></p>`;
+ if(v=='cours')P.innerHTML=`<h3>Branches</h3><input id="mn" placeholder="Branche"><input id="mm" type="number" placeholder="Maximum par période"><button onclick="ajoutCours()">Ajouter la branche</button>${c.cours.map((m,i)=>ligne('cours',m,i)).join('')}<h3>Élèves</h3><input id="en" placeholder="Nom complet"><button onclick="ajoutEleve()">Ajouter l’élève</button>${c.eleves.map((e,i)=>ligne('eleves',e,i)).join('')}`;
+ if(v=='cotes'){P.innerHTML=`<select id="sm" onchange="saisie()">${c.cours.map((m,i)=>`<option value="${i}">${x(m.nom)}</option>`).join('')}</select><select id="sc" onchange="saisie()">${COL[c.niveau].map(p=>`<option>${p}</option>`).join('')}</select><div id="saisie"></div>`;saisie()}
+ if(v=='bulletins')P.innerHTML=bulletins();
+ if(v=='prep')P.innerHTML='<h3>Fiche de préparation</h3>'+CHAMPS.map((n,i)=>`<textarea id="p${i}" rows="${i>5?3:1}" placeholder="${n}"></textarea>`).join('')+'<button onclick="ajoutPrep()">Enregistrer la fiche</button>'+c.preps.map((p,i)=>`<details class="fiche"><summary>${x(p[0])} ${x(p[2])}</summary>${CHAMPS.map((n,j)=>`<b>${n} :</b> ${x(p[j])}`).join('\n')}<button onclick="oter('preps',${i})">Supprimer la fiche</button></details>`).join('');
+}
+function exporter(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(D)],{type:'application/json'}));a.download='sauvegarde-cotes.json';a.click()}
+async function restaurer(f){try{const d=JSON.parse(await f.files[0].text());if(!Array.isArray(d.classes))throw 0;if(confirm('Remplacer les données actuelles ?')){D=d;garder();liste();voir(vue)}}catch(e){alert('Sauvegarde non valide.')}}
+$('ecole').onchange=e=>{D.ecole=e.target.value;garder()};
+$('classe').onchange=()=>voir(vue);
+liste();voir(vue);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
